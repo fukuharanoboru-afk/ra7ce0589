@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>講座の読み込み</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{--bg:#f7f6f2;--ink:#222;--muted:#666;--line:#ddd;--accent:#1d5fa8;--panel:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#16181c;--ink:#eee;--muted:#aaa;--line:#333;--accent:#6aa8ec;--panel:#202328}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:560px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:20px;margin:0 0 12px}
+p{margin:8px 0;color:var(--muted)}
+.card{display:block;width:100%;box-sizing:border-box;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0;font:inherit;color:inherit}
+.card b{display:block;font-size:17px}
+.btn{display:inline-block;background:var(--accent);color:#fff;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700}
+.sub{background:none;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;margin-left:8px}
+input[type=file]{display:none}
+#msg{color:#b3261e;min-height:1.7em}
+</style>
+</head>
+<body>
+<main id="hk">
+<h1>講座の読み込み</h1>
+<p>この画面には講座の中身は入っていません。Bトークで届いた講座のファイル（.html）を選ぶと、この携帯の中にだけ保存され、次からは電波が無くても開けます。</p>
+<div id="list"></div>
+<label class="btn" for="pick">講座のファイルを選ぶ</label>
+<input id="pick" type="file" accept=".html,text/html">
+<p id="msg"></p>
+</main>
+<script>
+(function(){
+'use strict';
+var DB='hikoukai-koza', ST='files';
+function db(){return new Promise(function(ok,ng){var r=indexedDB.open(DB,1);r.onupgradeneeded=function(){r.result.createObjectStore(ST,{keyPath:'id'});};r.onsuccess=function(){ok(r.result);};r.onerror=function(){ng(r.error);};});}
+function tx(mode,fn){return db().then(function(d){return new Promise(function(ok,ng){var t=d.transaction(ST,mode),s=t.objectStore(ST),r=fn(s);t.oncomplete=function(){ok(r&&r.result);};t.onerror=function(){ng(t.error);};});});}
+var all=function(){return tx('readonly',function(s){return s.getAll();});};
+var put=function(o){return tx('readwrite',function(s){return s.put(o);});};
+var del=function(id){return tx('readwrite',function(s){return s.delete(id);});};
+function meta(html){
+  var id=(html.match(/"programId":\s*"([A-Za-z0-9_-]+)"/)||[])[1];
+  if(!id||html.indexOf('<html')<0)return null;
+  var i=html.indexOf('"programId"'),seg=html.slice(Math.max(0,i-4000),i),m,name=id,re=/"name":\s*"([^"]{1,60})"/g;
+  while((m=re.exec(seg)))name=m[1];
+  return {id:id,name:name};
+}
+function open(f){
+  try{localStorage.setItem('hikoukai-last',f.id);}catch(e){}
+  var h=f.html.replace(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com[^>]*>/g,'');
+  document.open();document.write(h);document.close();
+}
+var msg=document.getElementById('msg');
+function draw(fs){
+  var L=document.getElementById('list');L.innerHTML='';
+  fs.forEach(function(f){
+    var b=document.createElement('button');b.className='card';b.type='button';
+    b.innerHTML='<b></b><span></span>';b.querySelector('b').textContent=f.name;
+    b.querySelector('span').textContent='保存した日 '+new Date(f.at).toLocaleDateString('ja-JP')+'・'+Math.round(f.html.length/1e5)/10+' 百万字';
+    b.onclick=function(){open(f);};
+    var x=document.createElement('button');x.className='sub';x.type='button';x.textContent='この携帯から消す';
+    x.onclick=function(e){e.stopPropagation();if(confirm(f.name+' をこの携帯から消します（成績は残ります）。よろしいですか？'))del(f.id).then(start);};
+    b.appendChild(x);L.appendChild(b);
+  });
+}
+document.getElementById('pick').onchange=function(e){
+  var file=e.target.files[0];if(!file)return;msg.textContent='読み込んでいます…';
+  var r=new FileReader();
+  r.onload=function(){var html=String(r.result),m=meta(html);
+    if(!m){msg.textContent='講座のファイルではありません。Bトークで届いた .html を選んでください。';return;}
+    var f={id:m.id,name:m.name,html:html,at:Date.now()};
+    put(f).then(function(){open(f);},function(err){msg.textContent='保存できませんでした: '+err;});};
+  r.onerror=function(){msg.textContent='ファイルを読めませんでした。';};
+  r.readAsText(file,'utf-8');
+};
+function start(){
+  all().then(function(fs){
+    var choose=location.hash==='#list';
+    if(fs.length===1&&!choose){open(fs[0]);return;}
+    draw(fs);
+  },function(err){msg.textContent='この携帯の保存場所を使えません: '+err;});
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
+start();
+})();
+</script>
+</body>
+</html>
